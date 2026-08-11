@@ -8,9 +8,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from bashthing.api.v0.errors import BashthingError, ConfigurationError
-from bashthing.api.v0.models import BackendName, RunConfig
+from bashthing.api.v0.models import BackendName, ProfileConfig
 from bashthing.impl import optimize as optimize_mod
-from bashthing.impl import runner
+from bashthing.impl import profiler
 from bashthing.impl.backends import shellcheck
 from bashthing.impl.report import compare, flamegraph, table
 
@@ -46,14 +46,14 @@ def build_parser() -> argparse.ArgumentParser:
     optimize_parser.add_argument("args", nargs="*", help="Arguments passed to the script")
     optimize_parser.add_argument("-o", "--output-dir", help="Output directory")
     optimize_parser.add_argument("-n", "--runs", type=int, default=5, help="Profiling runs (default: 5)")
-    optimize_parser.add_argument("--force", action="store_true", help="Replace existing run databases")
+    optimize_parser.add_argument("--force", action="store_true", help="Replace existing profile databases")
     add_input_argument(optimize_parser)
 
-    run_parser = commands.add_parser("run", help="Profile a bash script")
-    run_parser.add_argument("script", help="Path to the bash script to profile")
-    run_parser.add_argument("args", nargs="*", help="Arguments passed to the script")
-    run_parser.add_argument("-o", "--output", help="Output database path")
-    run_parser.add_argument(
+    profile_parser = commands.add_parser("profile", help="Profile a bash script")
+    profile_parser.add_argument("script", help="Path to the bash script to profile")
+    profile_parser.add_argument("args", nargs="*", help="Arguments passed to the script")
+    profile_parser.add_argument("-o", "--output", help="Output database path")
+    profile_parser.add_argument(
         "--backend",
         action="append",
         type=BackendName,
@@ -62,10 +62,10 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help="Enable a backend; repeat for multiple backends",
     )
-    run_parser.add_argument("--all", action="store_true", help="Enable every currently usable backend")
-    run_parser.add_argument("--force", action="store_true", help="Atomically replace an existing output database")
-    run_parser.add_argument("--no-report", action="store_true", help="Skip the report")
-    add_input_argument(run_parser)
+    profile_parser.add_argument("--all", action="store_true", help="Enable every currently usable backend")
+    profile_parser.add_argument("--force", action="store_true", help="Atomically replace an existing output database")
+    profile_parser.add_argument("--no-report", action="store_true", help="Skip the report")
+    add_input_argument(profile_parser)
 
     report_parser = commands.add_parser("report", help="Show a saved trace")
     report_parser.add_argument("db", help="Trace database")
@@ -89,7 +89,7 @@ def dispatch() -> None:
     arguments = build_parser().parse_args()
     handlers: dict[str, Callable[[argparse.Namespace], None]] = {
         "optimize": handle_optimize,
-        "run": handle_run,
+        "profile": handle_profile,
         "report": handle_report,
         "flamegraph": handle_flamegraph,
         "compare": handle_compare,
@@ -111,7 +111,7 @@ def handle_optimize(arguments: argparse.Namespace) -> None:
     )
 
 
-def handle_run(arguments: argparse.Namespace) -> None:
+def handle_profile(arguments: argparse.Namespace) -> None:
     if arguments.output:
         output = Path(arguments.output)
     else:
@@ -120,15 +120,15 @@ def handle_run(arguments: argparse.Namespace) -> None:
         output = Path(name)
         output.unlink()
     if arguments.all:
-        inventory = runner.backend_inventory()
+        inventory = profiler.backend_inventory()
         enabled = frozenset(name for name, reason in inventory.items() if reason is None)
         for name, reason in inventory.items():
             if reason is not None:
                 print(f"bashthing: --all skipping {name}: {reason}", file=sys.stderr)
     else:
         enabled = frozenset(arguments.backend)
-    result = runner.run(
-        RunConfig(
+    result = profiler.profile(
+        ProfileConfig(
             script=arguments.script,
             args=arguments.args,
             output_db=output,

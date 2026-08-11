@@ -25,7 +25,7 @@ CI runs the same checks on Linux and macOS. Keep subprocess-dependent tests dete
 Tests that invoke installed OS tracers are opt-in because they may require elevated permissions:
 
 ```bash
-BASHTHING_RUN_INTEGRATION=1 uv run pytest -m integration --no-cov tests/test_platform_integration.py
+BASHTHING_PROFILE_INTEGRATION=1 uv run pytest -m integration --no-cov tests/test_platform_integration.py
 ```
 
 Run these in an isolated development environment. The suite skips individual backends that are unavailable or lack the required permissions.

@@ -5,9 +5,9 @@ from unittest.mock import patch
 
 import pytest
 
-from bashthing.api.v0.models import BackendName, RunResult, TraceEvent
+from bashthing.api.v0.models import BackendName, ProfileResult, TraceEvent
 from bashthing.impl import db
-from bashthing.impl.optimize import WorkerConfig, print_aggregate_report, print_suggestions, run_single
+from bashthing.impl.optimize import WorkerConfig, print_aggregate_report, print_suggestions, profile_single
 
 
 class FakeExecutor:
@@ -26,37 +26,43 @@ class FakeExecutor:
         return f
 
 
-class TestRunSingle:
-    def test_successful_run_returns_path(self, tmp_path):
-        db_path = tmp_path / "run.db"
-        run_args = WorkerConfig("script.sh", ("--flag",), db_path, frozenset({BackendName.SHELLCHECK}), None, False)
-        with patch("bashthing.impl.optimize.runner.run", return_value=RunResult(db_path, 0)) as mock_run:
-            result = run_single(run_args)
+class TestProfileSingle:
+    def test_successful_profile_returns_path(self, tmp_path):
+        db_path = tmp_path / "profile.db"
+        profile_args = WorkerConfig(
+            "script.sh", ("--flag",), db_path, frozenset({BackendName.SHELLCHECK}), None, False
+        )
+        with patch(
+            "bashthing.impl.optimize.profiler.profile", return_value=ProfileResult(db_path, 0)
+        ) as mock_profile:
+            result = profile_single(profile_args)
         assert result == db_path
-        mock_run.assert_called_once()
-        config = mock_run.call_args[0][0]
+        mock_profile.assert_called_once()
+        config = mock_profile.call_args[0][0]
         assert config.script == "script.sh"
         assert config.args == ["--flag"]
         assert config.output_db == db_path
         assert config.enabled_backends == {BackendName.SHELLCHECK}
         assert config.quiet is True
 
-    def test_failed_run_is_fatal(self, tmp_path):
-        db_path = tmp_path / "run.db"
-        run_args = WorkerConfig("script.sh", (), db_path, frozenset(), None, False)
-        with patch("bashthing.impl.optimize.runner.run", side_effect=RuntimeError("boom")):
+    def test_failed_profile_is_fatal(self, tmp_path):
+        db_path = tmp_path / "profile.db"
+        profile_args = WorkerConfig("script.sh", (), db_path, frozenset(), None, False)
+        with patch("bashthing.impl.optimize.profiler.profile", side_effect=RuntimeError("boom")):
             with pytest.raises(RuntimeError, match="boom"):
-                run_single(run_args)
+                profile_single(profile_args)
 
     def test_passes_input_data(self, tmp_path):
-        db_path = tmp_path / "run.db"
+        db_path = tmp_path / "profile.db"
         data = b"stdin content"
         backends = frozenset({BackendName.SYSCALLS, BackendName.EXECS, BackendName.PROBES})
-        run_args = WorkerConfig("script.sh", (), db_path, backends, data, True)
-        with patch("bashthing.impl.optimize.runner.run", return_value=RunResult(db_path, 0)) as mock_run:
-            run_single(run_args)
-        mock_run.assert_called_once()
-        config = mock_run.call_args[0][0]
+        profile_args = WorkerConfig("script.sh", (), db_path, backends, data, True)
+        with patch(
+            "bashthing.impl.optimize.profiler.profile", return_value=ProfileResult(db_path, 0)
+        ) as mock_profile:
+            profile_single(profile_args)
+        mock_profile.assert_called_once()
+        config = mock_profile.call_args[0][0]
         assert config.enabled_backends == backends
         assert config.input_data == data
         assert config.overwrite is True
@@ -82,17 +88,17 @@ class TestPrintAggregateReport:
         print_aggregate_report([db_path])
         out = capsys.readouterr().out
         assert "500.0ms" in out
-        assert "1 runs" in out
+        assert "1 profiles" in out
 
     def test_monotonic_duration_metadata_is_preferred(self, tmp_path):
-        from bashthing.impl.optimize import analyze_runs
+        from bashthing.impl.optimize import analyze_profiles
 
         db_path = self.make_db(tmp_path, "duration.db", 0, 99, [])
         connection = db.create_db(db_path)
         db.insert_metadata(connection, {"duration_ns": "2500000"})
         connection.commit()
         connection.close()
-        assert analyze_runs([db_path]).wall_times_ms == (2.5,)
+        assert analyze_profiles([db_path]).wall_times_ms == (2.5,)
 
     def test_multiple_dbs_aggregates_wall_time(self, tmp_path, capsys):
         db1 = self.make_db(tmp_path, "a.db", 1000.0, 1000.1, [])
@@ -103,7 +109,7 @@ class TestPrintAggregateReport:
         assert "Max: 300.0ms" in out
         assert "Mean: 200.0ms" in out
 
-    def test_function_stats_across_runs(self, tmp_path, capsys):
+    def test_function_stats_across_profiles(self, tmp_path, capsys):
         db1 = self.make_db(tmp_path, "a.db", 0, 1, [("setup", "s.sh", 5000)])
         db2 = self.make_db(tmp_path, "b.db", 0, 1, [("setup", "s.sh", 15000)])
         print_aggregate_report([db1, db2])
@@ -313,8 +319,8 @@ class TestOptimizeOrchestrator:
         script.write_text("#!/bin/bash\necho hello\n")
         output_dir = tmp_path / "output"
 
-        def fakerun_single(run_args):
-            db_path = run_args.database
+        def fake_profile_single(profile_args):
+            db_path = profile_args.database
 
             self.make_db(db_path)
             return db_path
@@ -322,7 +328,7 @@ class TestOptimizeOrchestrator:
         with (
             patch("bashthing.impl.optimize.shellcheck.is_available", return_value=True),
             patch("bashthing.impl.optimize.shellcheck.run", return_value=[]),
-            patch("bashthing.impl.optimize.run_single", side_effect=fakerun_single),
+            patch("bashthing.impl.optimize.profile_single", side_effect=fake_profile_single),
             patch("bashthing.impl.optimize.concurrent.futures.ProcessPoolExecutor", new=FakeExecutor),
             patch("bashthing.impl.optimize.table.print_report"),
             patch("bashthing.impl.optimize.flamegraph.generate"),
@@ -335,6 +341,8 @@ class TestOptimizeOrchestrator:
         assert "[3/4] Profile report" in out
         assert "[4/4] Flamegraph" in out
         assert "OPTIMIZATION SUMMARY" in out
+        assert (output_dir / "test-profile1.db").exists()
+        assert (output_dir / "test-profile2.db").exists()
 
     def test_optimize_shellcheck_unavailable(self, tmp_path, capsys):
         from bashthing.impl.optimize import optimize
@@ -343,15 +351,15 @@ class TestOptimizeOrchestrator:
         script.write_text("#!/bin/bash\necho hello\n")
         output_dir = tmp_path / "output"
 
-        def fakerun_single(run_args):
-            db_path = run_args.database
+        def fake_profile_single(profile_args):
+            db_path = profile_args.database
 
             self.make_db(db_path)
             return db_path
 
         with (
             patch("bashthing.impl.optimize.shellcheck.is_available", return_value=False),
-            patch("bashthing.impl.optimize.run_single", side_effect=fakerun_single),
+            patch("bashthing.impl.optimize.profile_single", side_effect=fake_profile_single),
             patch("bashthing.impl.optimize.concurrent.futures.ProcessPoolExecutor", new=FakeExecutor),
             patch("bashthing.impl.optimize.table.print_report"),
             patch("bashthing.impl.optimize.flamegraph.generate"),
@@ -369,8 +377,8 @@ class TestOptimizeOrchestrator:
         output_dir = tmp_path / "output"
         findings = [("test.sh", 2, 6, "warning", "SC2086", "Double quote to prevent globbing")]
 
-        def fakerun_single(run_args):
-            db_path = run_args.database
+        def fake_profile_single(profile_args):
+            db_path = profile_args.database
 
             self.make_db(db_path)
             return db_path
@@ -378,7 +386,7 @@ class TestOptimizeOrchestrator:
         with (
             patch("bashthing.impl.optimize.shellcheck.is_available", return_value=True),
             patch("bashthing.impl.optimize.shellcheck.run", return_value=findings),
-            patch("bashthing.impl.optimize.run_single", side_effect=fakerun_single),
+            patch("bashthing.impl.optimize.profile_single", side_effect=fake_profile_single),
             patch("bashthing.impl.optimize.concurrent.futures.ProcessPoolExecutor", new=FakeExecutor),
             patch("bashthing.impl.optimize.table.print_report"),
             patch("bashthing.impl.optimize.flamegraph.generate"),
@@ -398,20 +406,20 @@ class TestOptimizeOrchestrator:
 
         with (
             patch("bashthing.impl.optimize.shellcheck.is_available", return_value=False),
-            patch("bashthing.impl.optimize.run_single", side_effect=RuntimeError("backend failed")),
+            patch("bashthing.impl.optimize.profile_single", side_effect=RuntimeError("backend failed")),
             patch("bashthing.impl.optimize.concurrent.futures.ProcessPoolExecutor", new=FakeExecutor),
         ):
             with pytest.raises(RuntimeError, match="backend failed"):
                 optimize(str(script), [], output_dir=output_dir, runs=3)
 
-    def test_optimize_single_run_failure(self, tmp_path):
+    def test_optimize_single_profile_failure(self, tmp_path):
         from bashthing.impl.optimize import optimize
 
         script = tmp_path / "test.sh"
         script.write_text("#!/bin/bash\ntrue\n")
         with (
             patch("bashthing.impl.optimize.shellcheck.is_available", return_value=False),
-            patch("bashthing.impl.optimize.run_single", side_effect=RuntimeError("backend failed")),
+            patch("bashthing.impl.optimize.profile_single", side_effect=RuntimeError("backend failed")),
             pytest.raises(RuntimeError, match="backend failed"),
         ):
             optimize(str(script), [], output_dir=tmp_path / "output", runs=1)
@@ -423,15 +431,15 @@ class TestOptimizeOrchestrator:
         script.write_text("#!/bin/bash\necho hello\n")
         output_dir = tmp_path / "output"
 
-        def fakerun_single(run_args):
-            db_path = run_args.database
+        def fake_profile_single(profile_args):
+            db_path = profile_args.database
 
             self.make_db(db_path)
             return db_path
 
         with (
             patch("bashthing.impl.optimize.shellcheck.is_available", return_value=False),
-            patch("bashthing.impl.optimize.run_single", side_effect=fakerun_single),
+            patch("bashthing.impl.optimize.profile_single", side_effect=fake_profile_single),
             patch("bashthing.impl.optimize.concurrent.futures.ProcessPoolExecutor", new=FakeExecutor),
             patch("bashthing.impl.optimize.table.print_report"),
             patch("bashthing.impl.optimize.flamegraph.generate", side_effect=ValueError("no trace data")),
@@ -448,15 +456,15 @@ class TestOptimizeOrchestrator:
         script = tmp_path / "test.sh"
         script.write_text("#!/bin/bash\necho hello\n")
 
-        def fakerun_single(run_args):
-            db_path = run_args.database
+        def fake_profile_single(profile_args):
+            db_path = profile_args.database
 
             self.make_db(db_path)
             return db_path
 
         with (
             patch("bashthing.impl.optimize.shellcheck.is_available", return_value=False),
-            patch("bashthing.impl.optimize.run_single", side_effect=fakerun_single),
+            patch("bashthing.impl.optimize.profile_single", side_effect=fake_profile_single),
             patch("bashthing.impl.optimize.concurrent.futures.ProcessPoolExecutor", new=FakeExecutor),
             patch("bashthing.impl.optimize.table.print_report"),
             patch("bashthing.impl.optimize.flamegraph.generate"),

@@ -26,8 +26,8 @@ from bashthing.api.v0.models import (
     BackendName,
     ExecEvent,
     ProbeBackend,
-    RunConfig,
-    RunResult,
+    ProfileConfig,
+    ProfileResult,
     TraceEvent,
     TraceSession,
     Writable,
@@ -38,8 +38,8 @@ from bashthing.impl.util import which
 
 
 @dataclass
-class RunResources:
-    """Own optional backend processes, files, handles, and sessions for one run."""
+class ProfileResources:
+    """Own optional backend processes, files, handles, and sessions for one profile."""
 
     syscall_process: subprocess.Popen[bytes] | None = None
     exec_process: subprocess.Popen[bytes] | None = None
@@ -49,7 +49,7 @@ class RunResources:
     probe_session: TraceSession | None = None
     probe_dir: Path | None = None
 
-    def attach(self, config: RunConfig, target_pid: int) -> None:
+    def attach(self, config: ProfileConfig, target_pid: int) -> None:
         if BackendName.SYSCALLS in config.enabled_backends:
             self.syscall_file = temporary_path(".strace")
             self.syscall_process = syscalls.attach(target_pid, self.syscall_file)
@@ -167,7 +167,7 @@ def require_backend(name: BackendName) -> None:
         raise BackendPermissionError(f"requested backend requires elevated tracing permission: {name}")
 
 
-def run(config: RunConfig) -> RunResult:
+def profile(config: ProfileConfig) -> ProfileResult:
     """Profile a script once and atomically publish the completed database."""
     script_path = Path(config.script).resolve()
     if not script_path.is_file():
@@ -183,18 +183,18 @@ def run(config: RunConfig) -> RunResult:
     os.close(staging_fd)
     staging = Path(staging_name)
     try:
-        result = collect_run(config, script_path, staging)
+        result = collect_profile(config, script_path, staging)
         os.replace(staging, output)
-        return RunResult(output, result)
+        return ProfileResult(output, result)
     finally:
         staging.unlink(missing_ok=True)
 
 
-def collect_run(config: RunConfig, script_path: Path, staging: Path) -> int:
-    """Collect one run into a staging database and return the target exit code."""
+def collect_profile(config: ProfileConfig, script_path: Path, staging: Path) -> int:
+    """Collect one profile into a staging database and return the target exit code."""
     trace_r = trace_w = start_r = start_w = None
     target: subprocess.Popen[bytes] | None = None
-    resources = RunResources()
+    resources = ProfileResources()
     started_wall = time.time()
     started_monotonic = time.monotonic_ns()
 

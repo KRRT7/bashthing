@@ -15,8 +15,8 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.privileged,
     pytest.mark.skipif(
-        os.environ.get("BASHTHING_RUN_INTEGRATION") != "1",
-        reason="set BASHTHING_RUN_INTEGRATION=1 to run real tracer tests",
+        os.environ.get("BASHTHING_PROFILE_INTEGRATION") != "1",
+        reason="set BASHTHING_PROFILE_INTEGRATION=1 to run real tracer tests",
     ),
 ]
 
@@ -29,7 +29,7 @@ def profile_with_backend(tmp_path, *backend_args: str):
     executable = shutil.which("bashthing")
     assert executable is not None
     result = subprocess.run(
-        [executable, "run", str(script), *backend_args, "--no-report", "-o", str(database)],
+        [executable, "profile", str(script), *backend_args, "--no-report", "-o", str(database)],
         capture_output=True,
         text=True,
         timeout=30,

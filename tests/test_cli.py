@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from bashthing.api.v0.models import BackendName, RunResult
+from bashthing.api.v0.models import BackendName, ProfileResult
 from bashthing.cli import main, read_input
 
 
@@ -58,8 +58,14 @@ class TestArgParser:
                 main()
             assert exc_info.value.code == 2
 
-    def test_run_subcommand_requires_script(self):
-        with patch("sys.argv", ["bashthing", "run"]):
+    def test_profile_subcommand_requires_script(self):
+        with patch("sys.argv", ["bashthing", "profile"]):
+            with pytest.raises(SystemExit) as exc_info:
+                main()
+            assert exc_info.value.code == 2
+
+    def test_run_subcommand_is_rejected(self):
+        with patch("sys.argv", ["bashthing", "run", "script.sh"]):
             with pytest.raises(SystemExit) as exc_info:
                 main()
             assert exc_info.value.code == 2
@@ -94,20 +100,20 @@ class TestArgParser:
                 main()
             assert exc_info.value.code == 2
 
-    def test_run_dispatches_to_runner(self, tmp_path):
+    def test_profile_dispatches_to_profiler(self, tmp_path):
         script = tmp_path / "test.sh"
         script.write_text("#!/bin/bash\necho hi\n")
         script.chmod(0o755)
         db_out = tmp_path / "out.db"
-        with patch("sys.argv", ["bashthing", "run", str(script), "-o", str(db_out), "--no-report"]):
-            with patch("bashthing.impl.runner.run", return_value=RunResult(db_out, 0)) as mock_run:
+        with patch("sys.argv", ["bashthing", "profile", str(script), "-o", str(db_out), "--no-report"]):
+            with patch("bashthing.impl.profiler.profile", return_value=ProfileResult(db_out, 0)) as mock_profile:
                 main()
-        mock_run.assert_called_once()
-        config = mock_run.call_args[0][0]
+        mock_profile.assert_called_once()
+        config = mock_profile.call_args[0][0]
         assert config.script == str(script)
         assert config.output_db == db_out
 
-    def test_run_all_enables_usable_and_reports_unusable_backends(self, tmp_path, capsys):
+    def test_profile_all_enables_usable_and_reports_unusable_backends(self, tmp_path, capsys):
         script = tmp_path / "test.sh"
         script.write_text("#!/bin/bash\n")
         script.chmod(0o755)
@@ -119,24 +125,26 @@ class TestArgParser:
             BackendName.EXECS: "requires elevated tracing permission",
             BackendName.PROBES: None,
         }
-        with patch("sys.argv", ["bashthing", "run", str(script), "-o", str(db_out), "--all", "--no-report"]):
-            with patch("bashthing.impl.runner.backend_inventory", return_value=inventory):
-                with patch("bashthing.impl.runner.run", return_value=RunResult(db_out, 0)) as mock_run:
+        with patch("sys.argv", ["bashthing", "profile", str(script), "-o", str(db_out), "--all", "--no-report"]):
+            with patch("bashthing.impl.profiler.backend_inventory", return_value=inventory):
+                with patch(
+                    "bashthing.impl.profiler.profile", return_value=ProfileResult(db_out, 0)
+                ) as mock_profile:
                     main()
-        config = mock_run.call_args[0][0]
+        config = mock_profile.call_args[0][0]
         assert config.enabled_backends == available
         error = capsys.readouterr().err
         assert "--all skipping shellcheck: not installed" in error
         assert "--all skipping execs: requires elevated" in error
 
-    def test_run_repeatable_backend_option(self, tmp_path):
+    def test_profile_repeatable_backend_option(self, tmp_path):
         script = tmp_path / "test.sh"
         script.write_text("#!/bin/bash\n")
         script.chmod(0o755)
         db_out = tmp_path / "out.db"
         argv = [
             "bashthing",
-            "run",
+            "profile",
             str(script),
             "-o",
             str(db_out),
@@ -147,9 +155,9 @@ class TestArgParser:
             "--no-report",
         ]
         with patch("sys.argv", argv):
-            with patch("bashthing.impl.runner.run", return_value=RunResult(db_out, 0)) as mock_run:
+            with patch("bashthing.impl.profiler.profile", return_value=ProfileResult(db_out, 0)) as mock_profile:
                 main()
-        config = mock_run.call_args[0][0]
+        config = mock_profile.call_args[0][0]
         assert config.enabled_backends == frozenset({BackendName.SHELLCHECK, BackendName.EXECS})
 
     def test_lint_when_shellcheck_unavailable(self, capsys):
@@ -177,9 +185,9 @@ class TestArgParser:
         assert "1 performance issue(s)" in out
         assert "SC2002" in out
 
-    def test_run_file_not_found_exits(self, tmp_path):
-        with patch("sys.argv", ["bashthing", "run", "/no/script.sh", "--no-report"]):
-            with patch("bashthing.impl.runner.run", side_effect=FileNotFoundError("script not found")):
+    def test_profile_file_not_found_exits(self, tmp_path):
+        with patch("sys.argv", ["bashthing", "profile", "/no/script.sh", "--no-report"]):
+            with patch("bashthing.impl.profiler.profile", side_effect=FileNotFoundError("script not found")):
                 with pytest.raises(SystemExit) as exc_info:
                     main()
         assert exc_info.value.code == 1
@@ -191,14 +199,14 @@ class TestArgParser:
         assert error.value.code == 1
         assert "runs must be greater than zero" in capsys.readouterr().err
 
-    def test_run_default_output_and_target_exit_status(self, tmp_path):
+    def test_profile_default_output_and_target_exit_status(self, tmp_path):
         generated = tmp_path / "generated.db"
         generated.write_text("")
         with (
-            patch("sys.argv", ["bashthing", "run", "script.sh", "--no-report"]),
+            patch("sys.argv", ["bashthing", "profile", "script.sh", "--no-report"]),
             patch("bashthing.cli.tempfile.mkstemp", return_value=(10, str(generated))) as mock_mkstemp,
             patch("bashthing.cli.os.close"),
-            patch("bashthing.cli.runner.run", return_value=RunResult(generated, 17)),
+            patch("bashthing.cli.profiler.profile", return_value=ProfileResult(generated, 17)),
             pytest.raises(SystemExit) as error,
         ):
             main()
@@ -234,16 +242,16 @@ class TestMainDispatch:
         assert kwargs["output_dir"] == Path(str(out_dir))
         assert kwargs["runs"] == 3
 
-    def test_run_prints_report_when_no_report_not_set(self, tmp_path, capsys):
+    def test_profile_prints_report_when_no_report_not_set(self, tmp_path, capsys):
         script = tmp_path / "test.sh"
         script.write_text("#!/bin/bash\n")
         script.chmod(0o755)
         db_out = tmp_path / "out.db"
-        with patch("sys.argv", ["bashthing", "run", str(script), "-o", str(db_out)]):
-            with patch("bashthing.cli.runner.run", return_value=RunResult(db_out, 0)) as mock_run:
+        with patch("sys.argv", ["bashthing", "profile", str(script), "-o", str(db_out)]):
+            with patch("bashthing.cli.profiler.profile", return_value=ProfileResult(db_out, 0)) as mock_profile:
                 with patch("bashthing.cli.table.print_report") as mock_report:
                     main()
-        mock_run.assert_called_once()
+        mock_profile.assert_called_once()
         mock_report.assert_called_once_with(db_out)
         out = capsys.readouterr().out
         assert f"Trace saved to: {db_out}" in out

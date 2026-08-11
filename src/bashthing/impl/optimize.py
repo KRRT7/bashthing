@@ -10,8 +10,8 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from bashthing.api.v0.models import BackendName, RunConfig, ShellcheckFinding
-from bashthing.impl import runner
+from bashthing.api.v0.models import BackendName, ProfileConfig, ShellcheckFinding
+from bashthing.impl import profiler
 from bashthing.impl.backends import shellcheck
 from bashthing.impl.report import flamegraph, table
 from bashthing.impl.util import fmt_us
@@ -21,11 +21,11 @@ COMMAND_SUBSTITUTION = re.compile(r"\$\((?!\()")
 
 @dataclass(frozen=True)
 class AggregateProfile:
-    """Structured cross-run statistics, independent of console rendering."""
+    """Structured cross-profile statistics, independent of console rendering."""
 
     wall_times_ms: tuple[float, ...]
     function_totals_us: dict[tuple[str, str], tuple[int, ...]]
-    run_count: int
+    profile_count: int
 
 
 @dataclass(frozen=True)
@@ -45,18 +45,18 @@ class WorkerConfig:
     overwrite: bool
 
 
-def run_single(run_config: WorkerConfig) -> Path:
-    """Worker function for parallel profiling runs."""
-    config = RunConfig(
-        script=run_config.script,
-        args=list(run_config.arguments),
-        output_db=run_config.database,
-        enabled_backends=run_config.backends,
-        overwrite=run_config.overwrite,
+def profile_single(profile_config: WorkerConfig) -> Path:
+    """Worker function for parallel profiles."""
+    config = ProfileConfig(
+        script=profile_config.script,
+        args=list(profile_config.arguments),
+        output_db=profile_config.database,
+        enabled_backends=profile_config.backends,
+        overwrite=profile_config.overwrite,
         quiet=True,
-        input_data=run_config.input_data,
+        input_data=profile_config.input_data,
     )
-    return runner.run(config).database
+    return profiler.profile(config).database
 
 
 def optimize(
@@ -70,7 +70,7 @@ def optimize(
     """Run the full optimization pipeline in a single pass:
 
     1. Lint (ShellCheck static analysis)
-    2. Profile N runs for statistical confidence
+    2. Profile N times for statistical confidence
     3. Generate per-line report
     4. Generate flamegraph
     5. Print optimization suggestions based on findings
@@ -115,14 +115,14 @@ def execute_profiles(
     input_data: bytes | None,
     overwrite: bool,
 ) -> list[Path]:
-    print(f"[2/4] Profiling ({runs} run{'s' if runs > 1 else ''})")
+    print(f"[2/4] Profiling ({runs} profile{'s' if runs > 1 else ''})")
     print("-" * 60)
-    backends = runner.available_backends()
+    backends = profiler.available_backends()
     workers = [
         WorkerConfig(
             str(script_path),
             tuple(arguments),
-            output_dir / f"{script_path.stem}-run{i + 1}.db",
+            output_dir / f"{script_path.stem}-profile{i + 1}.db",
             backends,
             input_data,
             overwrite,
@@ -131,16 +131,16 @@ def execute_profiles(
     ]
     completed: dict[int, Path] = {}
     if runs == 1:
-        completed[0] = run_single(workers[0])
-        print("  Run 1/1 complete")
+        completed[0] = profile_single(workers[0])
+        print("  Profile 1/1 complete")
     else:
         max_workers = min(runs, os.cpu_count() or 4)
         with concurrent.futures.ProcessPoolExecutor(max_workers=max_workers) as executor:
-            futures = {executor.submit(run_single, worker): i for i, worker in enumerate(workers)}
+            futures = {executor.submit(profile_single, worker): i for i, worker in enumerate(workers)}
             for future in concurrent.futures.as_completed(futures):
                 i = futures[future]
                 completed[i] = future.result()
-                sys.stdout.write(f"  Run {i + 1}/{runs} complete\n")
+                sys.stdout.write(f"  Profile {i + 1}/{runs} complete\n")
     print()
     return [completed[index] for index in sorted(completed)]
 
@@ -149,11 +149,11 @@ def render_optimization_results(
     script_path: Path, output_dir: Path, trace_dbs: list[Path], lint_findings: list[ShellcheckFinding]
 ) -> None:
     primary_db = trace_dbs[0]
-    print("[3/4] Profile report (aggregated across runs)")
+    print("[3/4] Profile report (aggregated across profiles)")
     print("-" * 60)
     print_aggregate_report(trace_dbs)
     print()
-    print("Detailed per-line report (run 1):")
+    print("Detailed per-line report (profile 1):")
     print("-" * 60)
     table.print_report(primary_db)
 
@@ -172,22 +172,22 @@ def render_optimization_results(
     print()
     print(f"Output directory: {output_dir}")
     if len(trace_dbs) > 1:
-        print(f"Trace databases: {len(trace_dbs)} runs saved for comparison")
-        print(f"  Compare runs: bashthing compare {trace_dbs[0]} {trace_dbs[-1]}")
+        print(f"Trace databases: {len(trace_dbs)} profiles saved for comparison")
+        print(f"  Compare profiles: bashthing compare {trace_dbs[0]} {trace_dbs[-1]}")
 
 
 def print_aggregate_report(trace_dbs: list[Path]) -> None:
     """Aggregate timing across all trace databases and print min/mean/p95/max stats."""
-    profile = analyze_runs(trace_dbs)
+    profile = analyze_profiles(trace_dbs)
     wall_times = list(profile.wall_times_ms)
     func_totals = {key: list(values) for key, values in profile.function_totals_us.items()}
-    n = profile.run_count
+    n = profile.profile_count
 
     # Wall time summary
     if wall_times:
         wall_times.sort()
         p95_idx = min(int(len(wall_times) * 0.95), len(wall_times) - 1)
-        print(f"  Wall time ({n} runs):")
+        print(f"  Wall time ({n} profiles):")
         print(f"    Min: {min(wall_times):.1f}ms")
         print(f"    Mean: {sum(wall_times) / len(wall_times):.1f}ms")
         print(f"    P95: {wall_times[p95_idx]:.1f}ms")
@@ -198,10 +198,10 @@ def print_aggregate_report(trace_dbs: list[Path]) -> None:
         print_function_totals(func_totals)
 
 
-def analyze_runs(trace_dbs: list[Path]) -> AggregateProfile:
+def analyze_profiles(trace_dbs: list[Path]) -> AggregateProfile:
     """Read databases and return aggregate data without producing output."""
     wall_times: list[float] = []
-    # (func, source) -> list of total_time_us across runs
+    # (func, source) -> list of total_time_us across profiles
     func_totals: dict[tuple[str, str], list[int]] = {}
 
     for db_path in trace_dbs:
@@ -225,8 +225,8 @@ def analyze_runs(trace_dbs: list[Path]) -> AggregateProfile:
 
 
 def print_function_totals(func_totals: dict[tuple[str, str], list[int]]) -> None:
-    print(f"  {'Function':<30} {'Runs':>5} {'Min':>10} {'Mean':>10} {'P95':>10} {'Max':>10}")
-    print(f"  {'-' * 30} {'-----':>5} {'-' * 10} {'-' * 10} {'-' * 10} {'-' * 10}")
+    print(f"  {'Function':<30} {'Profiles':>8} {'Min':>10} {'Mean':>10} {'P95':>10} {'Max':>10}")
+    print(f"  {'-' * 30} {'--------':>8} {'-' * 10} {'-' * 10} {'-' * 10} {'-' * 10}")
 
     # Sort by mean total time descending
     sorted_funcs = sorted(func_totals.items(), key=lambda x: sum(x[1]) / len(x[1]), reverse=True)
@@ -240,7 +240,7 @@ def print_function_totals(func_totals: dict[tuple[str, str], list[int]]) -> None
         if len(label) > 29:
             label = label[:26] + "..."
         print(
-            f"  {label:<30} {len(totals):>5} "
+            f"  {label:<30} {len(totals):>8} "
             f"{fmt_us(min(totals_sorted)):>10} {fmt_us(mean_us):>10} "
             f"{fmt_us(totals_sorted[p95_idx]):>10} {fmt_us(max(totals_sorted)):>10}"
         )
