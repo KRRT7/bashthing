@@ -15,6 +15,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.14"
+      - name: Install runtime tools
+        if: runner.os == 'macOS'
+        run: brew install bash shellcheck
       - run: uv sync --group dev
       - run: uv run ruff check .
       - run: uv run mypy src
