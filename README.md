@@ -2,6 +2,8 @@
 
 `bashthing` profiles Bash scripts, identifies expensive commands and functions, and stores the results in a portable SQLite database.
 
+![bashthing — Find what's slowing down your Bash scripts](.github/assets/bashthing-social-preview.png)
+
 Requires Python 3.14 and Bash 5 or newer. Optional system tracers may require elevated permissions.
 
 ## Install
