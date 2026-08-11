@@ -1,6 +1,6 @@
 [project]
 name = "bashthing"
-version = "0.1.0"
+version = "0.2.0"
 description = "Deterministic profiler for bash scripts. DEBUG trap + strace/dtruss + execsnoop + ShellCheck in a single pass."
 readme = "README.md"
 license = "MIT"

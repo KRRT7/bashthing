@@ -4,6 +4,8 @@ All notable changes to this project will be documented here. The format follows 
 
 ## Unreleased
 
+## [0.2.0] - 2026-08-11
+
 ### Changed
 
 - Renamed the `bashthing run` command to `bashthing profile`.
