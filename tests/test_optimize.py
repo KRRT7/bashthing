@@ -209,6 +209,22 @@ class TestPrintSuggestions:
         assert "Command substitution" in out
         assert "$(...)` called 4x" in out
 
+    def test_does_not_treat_arithmetic_expansion_as_command_substitution(self, tmp_path, capsys):
+        db_path = tmp_path / "s.db"
+        conn = db.create_db(db_path)
+        for _ in range(4):
+            conn.execute(
+                "INSERT INTO trace_events (timestamp_us, event_type, source_file, line_number, function_name, command, call_stack) "
+                "VALUES (1000, 'cmd', 'test.sh', 7, 'main', 'value=$((count + 1))', '[\"main\"]')",
+            )
+        conn.commit()
+        conn.close()
+
+        print_suggestions(db_path, [])
+
+        out = capsys.readouterr().out
+        assert "Command substitution" not in out
+
     def test_includes_lint_findings(self, tmp_path, capsys):
         db_path = tmp_path / "s.db"
         conn = db.create_db(db_path)
