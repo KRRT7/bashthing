@@ -20,16 +20,16 @@ def runbashthing_cli(*args) -> subprocess.CompletedProcess:
     )
 
 
-class TestRun:
+class TestProfile:
     def test_produces_sqlite_db(self, tmp_path):
         db_path = tmp_path / "trace.db"
-        result = runbashthing_cli("run", SAMPLE_SCRIPT, "-o", str(db_path), "--no-report")
+        result = runbashthing_cli("profile", SAMPLE_SCRIPT, "-o", str(db_path), "--no-report")
         assert result.returncode == 0, result.stderr
         assert db_path.exists()
 
     def test_db_has_trace_events(self, tmp_path):
         db_path = tmp_path / "trace.db"
-        runbashthing_cli("run", SAMPLE_SCRIPT, "-o", str(db_path), "--no-report")
+        runbashthing_cli("profile", SAMPLE_SCRIPT, "-o", str(db_path), "--no-report")
         conn = sqlite3.connect(str(db_path))
         count = conn.execute("SELECT COUNT(*) FROM trace_events").fetchone()[0]
         conn.close()
@@ -37,7 +37,7 @@ class TestRun:
 
     def test_db_has_stats(self, tmp_path):
         db_path = tmp_path / "trace.db"
-        runbashthing_cli("run", SAMPLE_SCRIPT, "-o", str(db_path), "--no-report")
+        runbashthing_cli("profile", SAMPLE_SCRIPT, "-o", str(db_path), "--no-report")
         conn = sqlite3.connect(str(db_path))
         count = conn.execute("SELECT COUNT(*) FROM stats").fetchone()[0]
         conn.close()
@@ -45,7 +45,7 @@ class TestRun:
 
     def test_db_has_metadata(self, tmp_path):
         db_path = tmp_path / "trace.db"
-        runbashthing_cli("run", SAMPLE_SCRIPT, "-o", str(db_path), "--no-report")
+        runbashthing_cli("profile", SAMPLE_SCRIPT, "-o", str(db_path), "--no-report")
         conn = sqlite3.connect(str(db_path))
         meta = dict(conn.execute("SELECT key, value FROM metadata").fetchall())
         conn.close()
@@ -63,7 +63,7 @@ class TestRun:
         )
         db_path = tmp_path / "trace.db"
 
-        result = runbashthing_cli("run", str(script), "-o", str(db_path), "--no-report")
+        result = runbashthing_cli("profile", str(script), "-o", str(db_path), "--no-report")
 
         assert result.returncode == 0, result.stderr
         with closing(sqlite3.connect(db_path)) as connection:
@@ -80,7 +80,9 @@ class TestRun:
         assert mean == total // calls
 
     def test_nonexistent_script_fails(self, tmp_path):
-        result = runbashthing_cli("run", "/nonexistent/script.sh", "-o", str(tmp_path / "out.db"), "--no-report")
+        result = runbashthing_cli(
+            "profile", "/nonexistent/script.sh", "-o", str(tmp_path / "out.db"), "--no-report"
+        )
         assert result.returncode != 0
 
 
@@ -102,8 +104,8 @@ class TestCompare:
     def test_compare_two_dbs(self, tmp_path):
         db1 = tmp_path / "base.db"
         db2 = tmp_path / "opt.db"
-        runbashthing_cli("run", SAMPLE_SCRIPT, "-o", str(db1), "--no-report")
-        runbashthing_cli("run", SAMPLE_SCRIPT, "-o", str(db2), "--no-report")
+        runbashthing_cli("profile", SAMPLE_SCRIPT, "-o", str(db1), "--no-report")
+        runbashthing_cli("profile", SAMPLE_SCRIPT, "-o", str(db2), "--no-report")
         result = runbashthing_cli("compare", str(db1), str(db2))
         assert result.returncode == 0, result.stderr
         assert "Comparison" in result.stdout or "Baseline" in result.stdout or "base" in result.stdout.lower()
@@ -113,7 +115,7 @@ class TestFlamegraph:
     def test_flamegraph_produces_svg(self, tmp_path):
         db_path = tmp_path / "trace.db"
         svg_path = tmp_path / "flame.svg"
-        runbashthing_cli("run", SAMPLE_SCRIPT, "-o", str(db_path), "--no-report")
+        runbashthing_cli("profile", SAMPLE_SCRIPT, "-o", str(db_path), "--no-report")
         result = runbashthing_cli("flamegraph", str(db_path), "-o", str(svg_path))
         assert result.returncode == 0, result.stderr
         assert svg_path.exists()

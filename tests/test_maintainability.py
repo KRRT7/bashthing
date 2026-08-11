@@ -5,12 +5,28 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+import bashthing
+import bashthing.api.v0 as api_v0
+import bashthing.api.v0.models as api_models
 from bashthing.api.v0.models import ExecEvent, TraceEvent
 from bashthing.impl import db
 from bashthing.impl.backends.base import ProcessTraceSession
 from bashthing.impl.backends.debug_trap import parse_trace_line
-from bashthing.impl.optimize import AggregateProfile, OptimizationSuggestions, analyze_runs, analyze_suggestions
+from bashthing.impl.optimize import AggregateProfile, OptimizationSuggestions, analyze_profiles, analyze_suggestions
 from bashthing.impl.report.table import render_report
+
+
+def test_public_profile_api_replaces_run_api():
+    assert bashthing.profile is api_v0.profile
+    assert bashthing.ProfileConfig is api_v0.ProfileConfig
+    assert bashthing.ProfileResult is api_v0.ProfileResult
+    assert bashthing.__all__ == ["BackendName", "ProfileConfig", "ProfileResult", "profile"]
+    for namespace in (bashthing, api_v0):
+        assert not hasattr(namespace, "run")
+        assert not hasattr(namespace, "RunConfig")
+        assert not hasattr(namespace, "RunResult")
+    assert not hasattr(api_models, "RunConfig")
+    assert not hasattr(api_models, "RunResult")
 
 
 def test_database_records_schema_version(tmp_path):
@@ -99,8 +115,8 @@ def test_report_can_be_rendered_without_stdout(populated_trace_db, capsys):
 
 
 def test_analysis_returns_structured_results(populated_trace_db):
-    aggregate = analyze_runs([populated_trace_db])
+    aggregate = analyze_profiles([populated_trace_db])
     suggestions = analyze_suggestions(populated_trace_db, [])
     assert isinstance(aggregate, AggregateProfile)
-    assert aggregate.run_count == 1
+    assert aggregate.profile_count == 1
     assert isinstance(suggestions, OptimizationSuggestions)

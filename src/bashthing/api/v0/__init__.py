@@ -9,8 +9,8 @@ from bashthing.api.v0.errors import (
     OutputExistsError,
     TraceFormatError,
 )
-from bashthing.api.v0.models import BackendName, RunConfig, RunResult
-from bashthing.impl.runner import run
+from bashthing.api.v0.models import BackendName, ProfileConfig, ProfileResult
+from bashthing.impl.profiler import profile
 
 __all__ = [
     "BackendName",
@@ -20,8 +20,8 @@ __all__ = [
     "BashthingError",
     "ConfigurationError",
     "OutputExistsError",
-    "RunConfig",
-    "RunResult",
+    "ProfileConfig",
+    "ProfileResult",
     "TraceFormatError",
-    "run",
+    "profile",
 ]

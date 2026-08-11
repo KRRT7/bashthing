@@ -2,7 +2,7 @@
 
 from bashthing.api.v0.models import TraceEvent
 from bashthing.impl import db
-from bashthing.impl.runner import compute_stats, remove_return_echoes
+from bashthing.impl.profiler import compute_stats, remove_return_echoes
 
 
 def make_database(tmp_path, events):

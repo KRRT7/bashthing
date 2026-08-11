@@ -13,20 +13,20 @@ curl -LsSf uvx.sh/bashthing/install.sh | sh
 ## Usage
 
 ```bash
-bashthing run path/to/script.sh
-bashthing run path/to/script.sh --all
+bashthing profile path/to/script.sh
+bashthing profile path/to/script.sh --all
 bashthing optimize path/to/script.sh
 ```
 
-### `run`
+### `profile`
 
 Profile one execution and save its trace in SQLite. The built-in DEBUG tracer is always enabled.
 
 ```bash
-bashthing run script.sh arg1 arg2 -o trace.db
-bashthing run script.sh --backend shellcheck --backend syscalls
-bashthing run script.sh --all --force
-bashthing run script.sh --input input.txt
+bashthing profile script.sh arg1 arg2 -o trace.db
+bashthing profile script.sh --backend shellcheck --backend syscalls
+bashthing profile script.sh --all --force
+bashthing profile script.sh --input input.txt
 ```
 
 Repeat `--backend` to select optional backends. `--all` enables every usable backend and reports why unavailable backends were skipped. Existing output files require `--force`; successful replacement is atomic. Use `--no-report` to save the trace without printing its report.
@@ -41,7 +41,7 @@ bashthing optimize script.sh arg1 -n 10 -o results
 bashthing optimize script.sh --input input.txt --force
 ```
 
-The default is five profiling runs. Results include per-run databases and an SVG flamegraph.
+The default is five profiles. Results include per-profile databases and an SVG flamegraph.
 
 ### `report`
 

@@ -81,7 +81,7 @@ class Writable(Protocol):
 
 
 @dataclass
-class RunConfig:
+class ProfileConfig:
     script: str
     args: list[str] = field(default_factory=list)
     output_db: Path = field(default_factory=lambda: Path("trace.db"))
@@ -92,8 +92,8 @@ class RunConfig:
 
 
 @dataclass(frozen=True)
-class RunResult:
-    """The durable output and target process status from one profile run."""
+class ProfileResult:
+    """The durable output and target process status from one profile."""
 
     database: Path
     exit_code: int
