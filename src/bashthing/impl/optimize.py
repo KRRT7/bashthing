@@ -2,6 +2,7 @@
 
 import concurrent.futures
 import os
+import re
 import sqlite3
 import sys
 import tempfile
@@ -14,6 +15,8 @@ from bashthing.impl import runner
 from bashthing.impl.backends import shellcheck
 from bashthing.impl.report import flamegraph, table
 from bashthing.impl.util import fmt_us
+
+COMMAND_SUBSTITUTION = re.compile(r"\$\((?!\()")
 
 
 @dataclass(frozen=True)
@@ -298,7 +301,7 @@ def analyze_suggestions(db_path: Path, lint_findings: list[ShellcheckFinding]) -
 
     # Check for process spawns (command substitutions)
     for cmd, _, line, hits in hotspots:
-        if "$(" in cmd and hits > 2:
+        if COMMAND_SUBSTITUTION.search(cmd) and hits > 2:
             suggestions.append(f"Line {line}: Command substitution `$(...)` called {hits}x — each spawns a subshell")
 
     # Check for slow functions

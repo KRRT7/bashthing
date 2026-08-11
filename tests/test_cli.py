@@ -196,12 +196,13 @@ class TestArgParser:
         generated.write_text("")
         with (
             patch("sys.argv", ["bashthing", "run", "script.sh", "--no-report"]),
-            patch("bashthing.cli.tempfile.mkstemp", return_value=(10, str(generated))),
+            patch("bashthing.cli.tempfile.mkstemp", return_value=(10, str(generated))) as mock_mkstemp,
             patch("bashthing.cli.os.close"),
             patch("bashthing.cli.runner.run", return_value=RunResult(generated, 17)),
             pytest.raises(SystemExit) as error,
         ):
             main()
+        mock_mkstemp.assert_called_once_with(suffix=".bashthing.db")
         assert error.value.code == 17
         assert not generated.exists()
 

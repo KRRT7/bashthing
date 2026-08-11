@@ -115,7 +115,7 @@ def handle_run(arguments: argparse.Namespace) -> None:
     if arguments.output:
         output = Path(arguments.output)
     else:
-        descriptor, name = tempfile.mkstemp(suffix=".bashthing.impl.db")
+        descriptor, name = tempfile.mkstemp(suffix=".bashthing.db")
         os.close(descriptor)
         output = Path(name)
         output.unlink()
