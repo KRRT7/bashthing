@@ -1,0 +1,88 @@
+[project]
+name = "bashthing"
+version = "0.1.0"
+description = "Deterministic profiler for bash scripts. DEBUG trap + strace/dtruss + execsnoop + ShellCheck in a single pass."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Kevin Turcios", email = "turcioskevinr@gmail.com" },
+]
+requires-python = ">=3.14"
+dependencies = []
+keywords = ["bash", "profiler", "performance", "shell", "tracing"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Debuggers",
+    "Topic :: System :: Monitoring",
+]
+
+[project.urls]
+Homepage = "https://github.com/KRRT7/bashthing"
+Repository = "https://github.com/KRRT7/bashthing.git"
+Issues = "https://github.com/KRRT7/bashthing/issues"
+Changelog = "https://github.com/KRRT7/bashthing/blob/main/docs/changelog.md"
+
+[project.scripts]
+bashthing = "bashthing.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11.11,<0.13"]
+build-backend = "uv_build"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["B", "C901", "E", "F", "I", "PLR0911", "PLR0912", "PLR0915", "RUF", "SIM", "UP", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["B007", "RUF059", "SIM117"]
+
+[tool.mypy]
+python_version = "3.14"
+check_untyped_defs = true
+disallow_untyped_defs = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+addopts = "--cov=bashthing --cov-report=term-missing --cov-branch"
+markers = [
+    "integration: requires a real operating-system tracing tool",
+    "privileged: may require elevated tracing permissions",
+]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["bashthing"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+fail_under = 100
+precision = 1
+exclude_also = [
+    "def __repr__",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+    "if TYPE_CHECKING:",
+    "@(abc\\.)?abstractmethod",
+    "\\.\\.\\.",
+]
+
+[dependency-groups]
+dev = [
+    "coverage[toml]>=7.13.5",
+    "mypy>=1.18",
+    "pytest>=9",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.12",
+]
